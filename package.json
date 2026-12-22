@@ -1,0 +1,39 @@
+{
+  "name": "gestao-de-extintores",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24.12" },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint",
+    "test": "node --test lib/*.test.ts",
+    "seed": "node scripts/seed.mjs",
+    "typecheck": "tsc --noEmit",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-extintores \"node --test --test-concurrency=1 tests/*.test.ts\"",
+    "emulators": "firebase emulators:start --only auth,firestore --project demo-extintores"
+  },
+  "dependencies": {
+    "firebase": "^13.5.1",
+    "next": "16.5.3",
+    "qrcode": "1.5.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "xlsx": "file:vendor/xlsx-0.20.3.tgz"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "@tailwindcss/turbopack": "4.3.3",
+    "@types/node": "^20",
+    "@types/qrcode": "1.5.6",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^10",
+    "eslint-config-next": "16.5.3",
+    "firebase-tools": "^16.0.1",
+    "tailwindcss": "4.3.3",
+    "typescript": "^5"
+  }
+}

@@ -1,0 +1,246 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    // Sem documento em users, o get falha e o acesso é negado.
+    function role() {
+      return get(/databases/$(db)/documents/users/$(request.auth.uid)).data.role;
+    }
+    function equipe() { return request.auth != null && role() in ['admin', 'tecnico']; }
+    function admin() { return request.auth != null && role() == 'admin'; }
+    function preenchido(c) {
+      return request.resource.data[c] is string && request.resource.data[c].size() > 0;
+    }
+    function dataOuNulo(c) {
+      let v = request.resource.data.get(c, null);
+      return v == null
+        || (v is string && v.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'));
+    }
+
+    function textoAte(d, c, max) {
+      let v = d.get(c, null);
+      return v == null || (v is string && v.size() <= max);
+    }
+
+    match /users/{uid} {
+      allow read: if request.auth != null && (request.auth.uid == uid || admin());
+      allow write: if admin();
+    }
+
+    match /config/{doc} {
+      allow read: if equipe();
+      allow write: if admin();
+    }
+
+    match /locais/{id} {
+      function localValido() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['nome', 'tipo', 'unidade', 'setor', 'observacao'])
+          && d.nome is string && d.nome.size() > 0 && d.nome.size() <= 200
+          && d.tipo in ['ponto', 'veiculo']
+          && textoAte(d, 'unidade', 2000) && textoAte(d, 'setor', 2000) && textoAte(d, 'observacao', 2000);
+      }
+
+      allow read: if equipe();
+      allow create, update: if equipe() && localValido();
+      allow delete: if admin();
+    }
+
+    match /extintores/{id} {
+      function ext() { return /databases/$(db)/documents/extintores/$(id); }
+      function local(l) { return /databases/$(db)/documents/locais/$(l); }
+
+      function valido() {
+        let d = request.resource.data;
+        return d.codigo == id && id.matches('^EXT-[0-9]{3,6}$')
+          && d.atualizadoPor == request.auth.uid && d.atualizadoEm == request.time
+          && d.localId is string && d.localId.size() > 0
+          && textoAte(d, 'localDescricao', 2000) && textoAte(d, 'capacidadeExtintora', 2000)
+          && textoAte(d, 'unidade', 2000) && textoAte(d, 'patrimonio', 2000) && textoAte(d, 'fabricante', 2000)
+          && textoAte(d, 'numeroCilindro', 2000) && textoAte(d, 'seloInmetro', 2000)
+          && (d.get('carga', null) == null || d.carga is number)
+          && (d.get('anoFabricacao', null) == null || d.anoFabricacao is number)
+          && d.tipo in ['agua', 'espuma', 'pqs_bc', 'pqs_abc', 'co2', 'classe_d', 'classe_k', 'outro']
+          && d.situacao in ['ativo', 'em_manutencao', 'fora_de_uso']
+          && d.get('situacaoInspecao', null) in ['ok', 'atencao', null]
+          && dataOuNulo('ultimaRecarga') && dataOuNulo('proximaRecarga')
+          && dataOuNulo('ultimoTesteHidrostatico') && dataOuNulo('proximoTesteHidrostatico');
+      }
+
+      function soMudou(campos) {
+        return request.resource.data.diff(resource.data).affectedKeys().hasOnly(campos);
+      }
+
+      // Os caminhos de alteração. Qualquer outra combinação de campos exige histórico.
+      function soRevisado() {
+        return soMudou(['datasParaRevisar', 'atualizadoEm', 'atualizadoPor'])
+          && request.resource.data.datasParaRevisar == false;
+      }
+      function mudouInspecao() {
+        return request.resource.data.diff(resource.data).affectedKeys()
+          .hasAny(['ultimaInspecao', 'ultimaInspecaoId', 'situacaoInspecao']);
+      }
+      // Junto com a inspeção só mudam as datas: tipo, local e situação ficam como estão.
+      function soCamposDaInspecao() {
+        return soMudou(['ultimaInspecao', 'ultimaInspecaoId', 'situacaoInspecao', 'atualizadoEm', 'atualizadoPor',
+          'datasParaRevisar', 'ultimoHistoricoId',
+          'ultimaRecarga', 'proximaRecarga', 'ultimoTesteHidrostatico', 'proximoTesteHidrostatico']);
+      }
+      // A inspeção nasce no mesmo lote; a regra de inspecoes confere a data e o resultado.
+      function inspecaoNova() {
+        let insp = /databases/$(db)/documents/extintores/$(id)/inspecoes/$(request.resource.data.ultimaInspecaoId);
+        return !exists(insp) && existsAfter(insp);
+      }
+      function soInspecao() {
+        return mudouInspecao()
+          && soMudou(['ultimaInspecao', 'ultimaInspecaoId', 'situacaoInspecao', 'atualizadoEm', 'atualizadoPor']);
+      }
+      function comHistorico() {
+        let hist = /databases/$(db)/documents/extintores/$(id)/historico/$(request.resource.data.ultimoHistoricoId);
+        return !exists(hist) && existsAfter(hist);
+      }
+
+      allow read: if equipe();
+      allow create: if equipe() && valido()
+        && request.resource.data.criadoEm == request.time
+        && request.resource.data.get('ultimoHistoricoId', null) == null
+        && request.resource.data.get('ultimaInspecaoId', null) == null
+        && request.resource.data.get('ultimaInspecao', null) == null
+        && existsAfter(local(request.resource.data.localId));
+      allow update: if equipe() && valido()
+        && request.resource.data.criadoEm == resource.data.criadoEm
+        && (request.resource.data.localId == resource.data.localId
+          || existsAfter(local(request.resource.data.localId)))
+        && (soRevisado()
+          || ((!mudouInspecao() || (inspecaoNova() && soCamposDaInspecao())) && (soInspecao() || comHistorico())));
+      allow delete: if admin();
+
+      match /inspecoes/{i} {
+        function checklistValido(c) {
+          return c.size() == 6
+            && c.keys().hasAll(['lacre', 'pressao', 'partes', 'cilindro', 'instrucoes', 'sinalizacao'])
+            && c.values().hasOnly(['ok', 'problema', 'nao_se_aplica']);
+        }
+        function soDatas(m) {
+          return m == null || (m is map
+            && m.keys().hasOnly(['ultimaRecarga', 'proximaRecarga', 'ultimoTesteHidrostatico', 'proximoTesteHidrostatico'])
+            && textoAte(m, 'ultimaRecarga', 10) && textoAte(m, 'proximaRecarga', 10)
+            && textoAte(m, 'ultimoTesteHidrostatico', 10) && textoAte(m, 'proximoTesteHidrostatico', 10));
+        }
+        // Exige que o extintor passe a apontar para esta inspeção neste mesmo lote.
+        function inspecaoValida() {
+          let d = request.resource.data;
+          let antes = get(ext()).data;
+          let depois = getAfter(ext()).data;
+          let semHistorico = depois.get('ultimoHistoricoId', null) == antes.get('ultimoHistoricoId', null);
+          return d.keys().hasOnly(['data', 'uid', 'inspecionadoPor', 'checklist', 'resultado', 'observacao',
+              'datasAlteradas', 'datasAnteriores'])
+            && d.uid == request.auth.uid && preenchido('inspecionadoPor') && textoAte(d, 'inspecionadoPor', 200)
+            && d.data == request.time && soDatas(d.get('datasAlteradas', null)) && soDatas(d.get('datasAnteriores', null))
+            && checklistValido(d.checklist)
+            && d.resultado == ('problema' in d.checklist.values() ? 'atencao' : 'ok')
+            && textoAte(d, 'observacao', 2000)
+            && antes.get('ultimaInspecaoId', null) != i && depois.ultimaInspecaoId == i
+            && depois.ultimaInspecao == request.time && depois.situacaoInspecao == d.resultado
+            && depois.situacao != 'fora_de_uso'
+            && (semHistorico
+              ? d.get('datasAlteradas', null) == null && d.get('datasAnteriores', null) == null
+              : d.datasAlteradas is map && d.datasAnteriores is map && depois.datasParaRevisar == true);
+        }
+
+        allow read: if equipe();
+        allow create: if equipe() && inspecaoValida();
+        // Registro de conferência, como o histórico: erro se corrige com outra inspeção.
+        allow update: if false;
+        allow delete: if admin();
+      }
+
+      match /manutencoes/{m} {
+        // Um dia de folga: o servidor está em UTC e a data é a do aparelho.
+        function naoFutura(d) {
+          let p = d.split('-');
+          return timestamp.date(int(p[0]), int(p[1]), int(p[2])) <= request.time + duration.value(1, 'd');
+        }
+        function camposValidos() {
+          let d = request.resource.data;
+          return d.keys().hasOnly(['data', 'uid', 'registradoPor', 'tipo', 'dataServico', 'proximaData',
+              'proximaRecarga', 'empresa', 'numeroOS', 'observacao', 'novoCodigo'])
+            && d.uid == request.auth.uid && preenchido('registradoPor') && textoAte(d, 'registradoPor', 200)
+            && d.data == request.time
+            && d.dataServico is string && dataOuNulo('dataServico') && naoFutura(d.dataServico)
+            && dataOuNulo('proximaData') && dataOuNulo('proximaRecarga')
+            && textoAte(d, 'empresa', 2000) && textoAte(d, 'numeroOS', 2000) && textoAte(d, 'observacao', 2000);
+        }
+        function soMudaram(antes, depois, campos) {
+          return depois.diff(antes).affectedKeys()
+            .hasOnly(campos.concat(['situacao', 'ultimoHistoricoId', 'atualizadoEm', 'atualizadoPor']));
+        }
+        // As datas do extintor depois do lote são as da manutenção, e nada além delas mudou.
+        function servicoConfere(antes, depois) {
+          let d = request.resource.data;
+          let teste = d.tipo == 'nivel3_teste_hidrostatico';
+          let proxima = d.get('proximaData', null);
+          let proximaRecarga = teste ? d.get('proximaRecarga', null) : proxima;
+          return d.tipo in ['nivel1', 'nivel2_recarga', 'nivel3_teste_hidrostatico']
+            && (d.tipo == 'nivel1') == (proxima == null)
+            && (teste || d.get('proximaRecarga', null) == null)
+            && d.get('novoCodigo', null) == null
+            && (proximaRecarga == null || (proximaRecarga > d.dataServico
+              && depois.ultimaRecarga == d.dataServico && depois.proximaRecarga == proximaRecarga))
+            && (!teste || (proxima > d.dataServico
+              && depois.ultimoTesteHidrostatico == d.dataServico && depois.proximoTesteHidrostatico == proxima))
+            && soMudaram(antes, depois,
+              (proximaRecarga == null ? [] : ['ultimaRecarga', 'proximaRecarga'])
+                .concat(teste ? ['ultimoTesteHidrostatico', 'proximoTesteHidrostatico'] : []))
+            && (depois.situacao == antes.situacao || (antes.situacao == 'em_manutencao' && depois.situacao == 'ativo'));
+        }
+        // O novo nasce neste lote, no local de onde o antigo saiu.
+        function substituicaoConfere(antes, depois) {
+          let d = request.resource.data;
+          let ref = /databases/$(db)/documents/extintores/$(d.novoCodigo);
+          let novo = getAfter(ref).data;
+          return d.tipo == 'substituicao'
+            && d.get('proximaData', null) == null && d.get('proximaRecarga', null) == null
+            && !exists(ref) && novo.codigo == d.novoCodigo && novo.localId == antes.localId
+            && soMudaram(antes, depois, ['localId', 'localDescricao'])
+            && (depois.situacao == 'fora_de_uso'
+              || (depois.situacao == antes.situacao && depois.localId != antes.localId));
+        }
+        function manutencaoValida() {
+          let antes = get(ext()).data;
+          let depois = getAfter(ext()).data;
+          return camposValidos() && antes.situacao != 'fora_de_uso'
+            && depois.get('ultimoHistoricoId', null) in [antes.get('ultimoHistoricoId', null), m]
+            && (servicoConfere(antes, depois) || substituicaoConfere(antes, depois));
+        }
+
+        allow read: if equipe();
+        allow create: if equipe() && manutencaoValida();
+        // Erro se corrige editando a ficha, que gera histórico.
+        allow update: if false;
+        allow delete: if admin();
+      }
+
+      match /historico/{h} {
+        // O histórico de manutenção tem o mesmo id dela, e as duas nascem no mesmo lote.
+        function manutencaoNova() {
+          let man = /databases/$(db)/documents/extintores/$(id)/manutencoes/$(h);
+          return !exists(man) && existsAfter(man);
+        }
+        allow read: if equipe();
+        // Exige que o extintor passe a apontar para este item neste mesmo lote.
+        allow create: if equipe() && preenchido('alteradoPor') && textoAte(request.resource.data, 'alteradoPor', 200)
+          && request.resource.data.keys().hasOnly(['data', 'uid', 'alteradoPor', 'origem', 'alteracoes'])
+          // Opcional: o app publicado antes destas regras não manda o uid.
+          && request.resource.data.get('uid', request.auth.uid) == request.auth.uid
+          && request.resource.data.origem in ['inspecao', 'edicao', 'manutencao']
+          && request.resource.data.alteracoes is list && request.resource.data.alteracoes.size() > 0
+          && request.resource.data.alteracoes.size() <= 30
+          && request.resource.data.data == request.time
+          && get(ext()).data.get('ultimoHistoricoId', null) != h
+          && getAfter(ext()).data.ultimoHistoricoId == h
+          && (request.resource.data.origem != 'manutencao' || manutencaoNova());
+        allow update, delete: if false;
+      }
+    }
+  }
+}

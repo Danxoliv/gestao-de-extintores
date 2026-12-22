@@ -1,0 +1,442 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light dark;
+  --background: #eeeeed;
+  --foreground: #1a1918;
+  --erro: #a30d14;
+  --cartao: #ffffff;
+  --cartao-2: #f5f5f4;
+  --suave: #5b5855;
+  --linha: #e4e3e0;
+  --campo: #85817c;
+  --marca: #c8161d;
+  --foco: #1d4ed8;
+  /* Situação: -fundo é a etiqueta; -forte, o preenchimento cheio. */
+  --vencido-fundo: #fde6e6;
+  --vencido-forte: #c8161d;
+  --breve: #694300;
+  --breve-fundo: #ffefbd;
+  --problema: #5a2489;
+  --problema-fundo: #efe3fb;
+  --dia: #125a2b;
+  --dia-fundo: #dff3e4;
+  --dia-forte: #1d7a3e;
+  --sobre-dia: #ffffff;
+  --neutro: #45413d;
+  --neutro-fundo: #eae8e5;
+  --neutro-forte: #77726c;
+  --sombra: 0 1px 2px rgb(26 25 24 / 0.04), 0 8px 24px rgb(26 25 24 / 0.04);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-erro: var(--erro);
+  --color-cartao: var(--cartao);
+  --color-cartao-2: var(--cartao-2);
+  --color-suave: var(--suave);
+  --color-linha: var(--linha);
+  --color-campo: var(--campo);
+  --color-marca: var(--marca);
+  --color-vencido-forte: var(--vencido-forte);
+  --radius-g: 28px;
+  --radius-m: 20px;
+  --radius-p: 14px;
+}
+
+/* Só na tela: o que se imprime é sempre claro. */
+@media screen and (prefers-color-scheme: dark) {
+  :root {
+    --background: #111110;
+    --foreground: #f5f4f2;
+    --erro: #ffb3b3;
+    --cartao: #1d1c1b;
+    --cartao-2: #292826;
+    --suave: #b9b6b1;
+    --linha: #383634;
+    --campo: #8f8b86;
+    --marca: #d3222b;
+    --foco: #9dbbff;
+    --vencido-fundo: #4d1417;
+    --vencido-forte: #d3222b;
+    --breve: #ffd66e;
+    --breve-fundo: #3d2d06;
+    --problema: #dcc2ff;
+    --problema-fundo: #3a2356;
+    --dia: #93e2aa;
+    --dia-fundo: #12351e;
+    --dia-forte: #6fd08c;
+    --sobre-dia: #0b1a10;
+    --neutro: #dad7d2;
+    --neutro-fundo: #383634;
+    --neutro-forte: #a39f99;
+    --sombra: none;
+  }
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: system-ui, sans-serif;
+  /* Com viewport-fit=cover, o recorte do iPhone deitado cobriria as laterais. */
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+}
+
+:focus-visible {
+  outline: 3px solid var(--foco);
+  outline-offset: 2px;
+}
+
+/* Título que recebe o foco por código, para o leitor de tela: não é clicável. */
+:is(h1, h2, h3):focus-visible {
+  outline: none;
+}
+
+/* Fora do anel de seleção, que tem 7px. */
+.contador.vermelho[aria-pressed="true"]:focus-visible {
+  outline-offset: 9px;
+}
+
+/* O campo em foco não fica atrás da barra de baixo. */
+@media (max-width: 1023px) {
+  html {
+    scroll-padding-bottom: calc(108px + env(safe-area-inset-bottom));
+  }
+}
+
+/* Nem atrás da faixa da inspeção: a margem mostra também a pergunta e o erro, acima do campo. */
+html:has(.faixa) {
+  scroll-padding-top: 48px;
+}
+html:has(.faixa) :is(input, select, textarea) {
+  scroll-margin-top: 90px;
+}
+
+@layer components {
+  /* Telas sem menu: login, carregando e erro. */
+  .tela {
+    @apply mx-auto flex w-full max-w-sm flex-col gap-4 p-4 pt-10;
+  }
+  label:has(> .campo) {
+    @apply font-semibold;
+  }
+  .campo {
+    @apply mt-1 block min-h-12 w-full min-w-0 rounded-p border border-campo bg-cartao px-3.5 py-2.5 text-base font-normal text-foreground;
+  }
+  .campo[aria-invalid="true"] {
+    @apply border-3 border-erro;
+  }
+  .botao,
+  .botao-2 {
+    @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-full border px-4.5 py-2.5 text-center font-semibold disabled:opacity-60;
+  }
+  .botao {
+    @apply border-transparent bg-foreground text-background;
+  }
+  .botao:not(:disabled):hover {
+    box-shadow: 0 0 0 3px var(--linha), 0 0 0 4px var(--campo);
+  }
+  .botao-2 {
+    @apply border-campo bg-cartao;
+  }
+  .botao-2:not(:disabled):hover {
+    @apply bg-cartao-2;
+    box-shadow: inset 0 0 0 1px var(--campo);
+  }
+  .icone {
+    width: 1.25em;
+    height: 1.25em;
+    flex: none;
+  }
+
+  .cartao {
+    @apply min-w-0 rounded-g bg-cartao p-4.5 md:p-5.5;
+    box-shadow: var(--sombra);
+  }
+  /* Item dentro de um cartão. */
+  .bloco {
+    @apply min-w-0 rounded-m bg-cartao-2 p-3.5;
+  }
+
+  /* <details>: o último ícone do summary é a seta. */
+  .sanfona {
+    @apply rounded-m bg-cartao-2 px-3.5;
+  }
+  .sanfona[open] {
+    @apply pb-3.5;
+  }
+  .sanfona > summary {
+    @apply flex min-h-12 cursor-pointer list-none items-center gap-2 font-semibold;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  .sanfona > summary > .icone:last-child {
+    margin-left: auto;
+  }
+  .sanfona[open] > summary > .icone:last-child {
+    rotate: 180deg;
+  }
+
+  /* Situação (componente Selo): sempre ícone + texto. */
+  .selo {
+    @apply inline-flex items-center gap-1.5 rounded-full py-1 pr-3 pl-2 text-sm leading-snug font-semibold whitespace-nowrap;
+    background: var(--neutro-fundo);
+    color: var(--neutro);
+  }
+  .selo[data-tipo="vencido"] {
+    background: var(--vencido-fundo);
+    color: var(--erro);
+    box-shadow: inset 0 0 0 1.5px currentColor;
+  }
+  .selo[data-tipo="vence_em_breve"] {
+    background: var(--breve-fundo);
+    color: var(--breve);
+  }
+  .selo[data-tipo="em_dia"] {
+    background: var(--dia-fundo);
+    color: var(--dia);
+  }
+
+  .selo[data-tipo="atencao"] {
+    background: var(--problema-fundo);
+    color: var(--problema);
+  }
+
+  /* Barra de proporção: só categorias que não se sobrepõem. */
+  .barra {
+    @apply flex h-4.5 w-full gap-[3px] overflow-hidden rounded-full;
+    background: var(--neutro-fundo);
+  }
+  .barra i {
+    min-width: 6px;
+    background: var(--neutro-forte);
+  }
+
+  /* <dl> com <div><dt/><dd/></div>. */
+  .dados > div {
+    @apply flex justify-between gap-3.5 border-t border-linha py-2;
+  }
+  .dados > div:first-child {
+    border-top: 0;
+  }
+  .dados dt {
+    @apply text-suave;
+  }
+  .dados dd {
+    @apply min-w-[42%] text-right font-semibold;
+  }
+  .registros > li {
+    @apply flex flex-col items-start gap-1.5 border-t border-linha py-3;
+  }
+  .registros > li:first-child {
+    border-top: 0;
+  }
+
+  /* Opção de resposta com o <input type="radio"> dentro. */
+  .resposta {
+    @apply flex min-h-16 cursor-pointer flex-col items-center justify-center gap-1 rounded-p border border-campo bg-cartao px-1 py-1.5 text-center text-[15px] leading-tight;
+  }
+  .resposta:hover {
+    @apply bg-cartao-2;
+  }
+  .resposta input {
+    @apply size-5 shrink-0;
+    accent-color: currentColor;
+  }
+  .resposta:has(:checked) {
+    @apply border-transparent bg-foreground font-bold text-background;
+  }
+  .resposta[data-valor="ok"]:has(:checked) {
+    background: var(--dia-forte);
+    color: var(--sobre-dia);
+  }
+  .resposta[data-valor="problema"]:has(:checked) {
+    background: var(--vencido-forte);
+    color: #fff;
+  }
+  .resposta:has(:focus-visible) {
+    outline: 3px solid var(--foco);
+    outline-offset: 2px;
+  }
+
+  /* Código e progresso, sempre à vista durante a inspeção. */
+  .faixa {
+    @apply sticky top-0 z-10 -mx-4 border-b border-campo bg-background px-4 py-2 tabular-nums lg:-mx-7 lg:px-7;
+  }
+
+  /* Blocos do início e da ficha. */
+  .blocos {
+    @apply grid grid-flow-dense grid-cols-2 gap-2.5 md:grid-cols-12 md:gap-4;
+  }
+  .blocos > * {
+    @apply col-span-2;
+  }
+  .contador {
+    @apply flex flex-col justify-between gap-2 text-left;
+  }
+  .contador > span:not(.barra) {
+    @apply flex items-center gap-2 font-semibold;
+  }
+  .contador b {
+    @apply text-[44px] leading-[0.95] font-semibold tracking-[-0.04em] tabular-nums;
+  }
+  .contador:hover {
+    box-shadow: inset 0 0 0 2px var(--campo);
+  }
+  .contador[aria-pressed="true"] {
+    @apply bg-foreground text-background;
+  }
+  .contador[aria-pressed="true"] [data-tipo="feita"] {
+    background: var(--dia-forte);
+  }
+  .barra [data-tipo="feita"] {
+    background: var(--foreground);
+  }
+  .barra [data-tipo="falta"] {
+    background: none;
+  }
+  .contador.vermelho[aria-pressed] {
+    @apply bg-vencido-forte text-white;
+  }
+  .contador.vermelho:hover {
+    box-shadow: inset 0 0 0 3px #fff;
+  }
+  .contador.vermelho[aria-pressed="true"] {
+    box-shadow: 0 0 0 3px var(--background), 0 0 0 7px var(--foreground);
+  }
+  .destaque {
+    @apply min-h-[178px] md:col-span-4 md:col-start-1 md:row-span-2 md:row-start-1;
+  }
+  .destaque > span {
+    @apply text-[21px];
+  }
+  .destaque b {
+    font-size: clamp(92px, 13vw, 176px);
+  }
+  .meia {
+    @apply col-span-1 md:col-span-4 md:min-h-[150px];
+  }
+  .larga {
+    @apply flex flex-col justify-between gap-3 md:col-span-8;
+  }
+  .pequeno {
+    @apply col-span-1 min-h-[60px] flex-row items-center rounded-m px-3.5 py-3 md:col-span-3;
+  }
+  .pequeno > span {
+    @apply text-[15px] leading-tight;
+  }
+  .pequeno b {
+    @apply text-[25px] tracking-[-0.02em];
+  }
+
+  /* Casca (componentes Tela e Menu): menu lateral no computador, barra de baixo no celular. */
+  .casca {
+    @apply pb-[calc(108px+env(safe-area-inset-bottom))] lg:grid lg:grid-cols-[248px_minmax(0,1fr)] lg:items-start lg:pb-0;
+  }
+  .principal {
+    @apply mx-auto flex w-full min-w-0 flex-col gap-4 px-4 pt-2 wrap-break-word lg:mx-0 lg:px-7 lg:pt-6 lg:pb-10;
+  }
+  .logo {
+    @apply inline-flex min-h-11 items-center gap-2.5 text-lg font-bold;
+  }
+  .logo i {
+    @apply grid size-9.5 place-items-center rounded-xl bg-marca text-white;
+  }
+  .lateral {
+    @apply sticky top-4 mt-4 mb-4 ml-4 hidden h-[calc(100vh-32px)] flex-col gap-1 overflow-y-auto rounded-g bg-cartao px-3.5 py-4.5 lg:flex;
+    box-shadow: var(--sombra);
+  }
+  .lateral .item {
+    @apply flex min-h-12 shrink-0 cursor-pointer items-center gap-3 rounded-full px-4 font-medium;
+  }
+  .lateral .item:hover {
+    box-shadow: inset 0 0 0 1.5px currentColor;
+  }
+  .lateral[inert] {
+    opacity: 0.45;
+  }
+  .baixo {
+    @apply fixed inset-x-3 bottom-[calc(12px+env(safe-area-inset-bottom))] z-10 mx-auto grid max-w-[460px] grid-cols-[1fr_1.4fr_1fr_1fr_1fr] rounded-full border border-campo bg-cartao p-1.5 lg:hidden;
+    box-shadow: 0 8px 28px rgb(0 0 0 / 0.18);
+  }
+  .baixo[inert] {
+    display: none;
+  }
+  .baixo > a,
+  .baixo summary {
+    @apply flex min-h-14 cursor-pointer list-none flex-col items-center justify-center gap-0.5 rounded-full text-sm font-semibold whitespace-nowrap;
+  }
+  .baixo > a .icone,
+  .baixo summary .icone {
+    width: 20px;
+    height: 20px;
+  }
+  .lateral [aria-current],
+  .baixo [aria-current],
+  .baixo details:has([aria-current]) > summary {
+    @apply bg-foreground text-background;
+  }
+  .mais {
+    @apply absolute right-0 bottom-[calc(100%+12px)] w-55 rounded-m border border-campo bg-cartao p-2;
+    box-shadow: 0 8px 28px rgb(0 0 0 / 0.2);
+  }
+  .mais .item {
+    @apply flex min-h-12 w-full cursor-pointer items-center gap-2.5 rounded-p px-2.5 font-semibold;
+  }
+  .mais .item:not([aria-current]):hover {
+    @apply bg-cartao-2;
+  }
+}
+
+/* Etiquetas: preto no branco mesmo no tema escuro. */
+@layer components {
+  .etiqueta {
+    display: flex;
+    width: 60mm;
+    height: 40mm;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    border: 0.2mm solid #999; /* linha de corte */
+    background: #fff;
+    color: #000;
+    break-inside: avoid;
+  }
+  .etiqueta svg {
+    width: 28mm;
+    height: 28mm;
+  }
+  .etiqueta strong {
+    font: bold 11mm/1 Arial, Helvetica, sans-serif;
+    white-space: nowrap;
+  }
+  /* 3 x 6 = 188 x 260 mm, dentro dos 190 x 277 mm úteis do A4. */
+  .folha {
+    display: grid;
+    grid-template-columns: repeat(3, 60mm);
+    grid-auto-rows: 40mm;
+    gap: 4mm;
+    justify-content: center;
+  }
+  .folha:not(:last-child) {
+    break-after: page;
+  }
+}
+
+@page {
+  size: A4;
+  margin: 10mm;
+}
+
+@media print {
+  :root {
+    color-scheme: light;
+    --background: #fff;
+    --foreground: #000;
+  }
+  nextjs-portal {
+    display: none; /* botão do Next.js no modo de desenvolvimento */
+  }
+}
